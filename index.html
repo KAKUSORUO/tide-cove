@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>潮汐小港 · 钓鱼玩法 Demo</title>
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#0a141d; color:#f2eee2; font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif; overflow:hidden; }
+  #stage { width:100vw; height:100vh; display:flex; align-items:center; justify-content:center; }
+  #frame { position:relative; width:min(96vw, calc(96vh * 640 / 352)); aspect-ratio:640/352; border:4px solid #000; box-shadow:0 0 0 4px #24405a, 0 16px 50px rgba(0,0,0,.6); background:#000; overflow:hidden; }
+  canvas { width:100%; height:100%; display:block; image-rendering:pixelated; }
+  .hud { position:absolute; left:0; right:0; top:0; padding:8px 10px; display:flex; justify-content:space-between; pointer-events:none; font-size:13px; text-shadow:0 2px 0 rgba(0,0,0,.5); }
+  .hud .side { display:flex; gap:6px; }
+  .chip { background:rgba(12,22,32,.75); border:2px solid #0a1218; padding:3px 8px; border-radius:2px; }
+  .chip b { color:#ffd166; }
+  .chip.eve { color:#ffb35c; border-color:#8a5a22; }
+  #toasts { position:absolute; left:50%; top:46px; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:4px; pointer-events:none; }
+  .toast { background:rgba(8,14,20,.85); border:2px solid #0a1218; padding:3px 10px; font-size:13px; animation:pop .25s ease-out; }
+  .toast.gain { color:#9be28a; }
+  .toast.up { color:#ffd166; }
+  .toast.out { opacity:0; transition:opacity .35s; }
+  @keyframes pop { from { transform:translateY(6px) scale(.96); opacity:0; } to { transform:none; opacity:1; } }
+  #bottom { position:absolute; left:0; right:0; bottom:0; padding:8px; display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
+  .btn { font:inherit; font-size:12px; padding:6px 10px; background:#1d3348; color:#eef3f7; border:2px solid #0a1218; border-radius:2px; cursor:pointer; box-shadow:0 3px 0 #0a1218; }
+  .btn:active { transform:translateY(2px); box-shadow:0 1px 0 #0a1218; }
+  .btn.primary { background:#e0a33c; color:#241a05; font-weight:700; }
+  .btn.disabled { opacity:.45; }
+  .btn.big { font-size:16px; padding:10px 22px; margin:14px auto 0; display:block; }
+  #hint { position:absolute; left:50%; bottom:64px; transform:translateX(-50%); background:rgba(8,14,20,.8); border:2px solid #0a1218; padding:4px 12px; font-size:12px; color:#ffe9a8; pointer-events:none; display:none; }
+  #banner { position:absolute; left:50%; top:34%; transform:translate(-50%,-50%); font-size:24px; font-weight:800; color:#ffe14d; text-shadow:0 3px 0 #000, 0 0 18px rgba(255,180,60,.5); letter-spacing:3px; opacity:0; transition:opacity .35s; pointer-events:none; white-space:nowrap; }
+  #banner.show { opacity:1; }
+  .overlay { position:absolute; inset:0; background:rgba(6,12,18,.88); display:none; align-items:center; justify-content:center; }
+  .overlay.show { display:flex; }
+  .card { background:#132536; border:3px solid #0a1218; box-shadow:0 0 0 3px #2c4761; padding:18px 26px; text-align:center; max-width:86%; }
+  .card h1 { margin:0 0 4px; font-size:26px; letter-spacing:2px; color:#ffd166; }
+  .card .sub { margin:6px 0 0; font-size:12px; color:#9fb3c4; }
+  .card ul { text-align:left; margin:12px auto 0; padding-left:18px; font-size:13px; line-height:1.8; display:inline-block; }
+  .card b { color:#ffe9a8; }
+  .stats { display:flex; gap:18px; justify-content:center; margin:12px 0 4px; flex-wrap:wrap; }
+  .stats div { display:flex; flex-direction:column; font-size:12px; color:#9fb3c4; }
+  .stats b { font-size:18px; color:#ffd166; }
+  #dexpanel, #rankpanel { position:absolute; right:10px; top:46px; background:rgba(10,20,30,.92); border:2px solid #0a1218; padding:10px 12px; display:none; font-size:13px; min-width:150px; }
+  #dexpanel.show, #rankpanel.show { display:block; }
+  #dexpanel h3, #rankpanel h3 { margin:0 0 6px; font-size:14px; color:#ffd166; }
+  #dexpanel .row, #rankpanel .row { display:flex; justify-content:space-between; gap:16px; padding:2px 0; }
+  #rankpanel .row.t { color:#9fd4ff; }
+  #rankpanel .sub2 { font-size:11px; color:#9fb3c4; margin:4px 0 2px; }
+  #dexpanel .row.locked { color:#5a7082; }
+  #dexpanel .close, #rankpanel .close { margin-top:6px; font-size:11px; background:none; border:none; color:#9fb3c4; cursor:pointer; padding:0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="frame">
+    <canvas id="game" width="640" height="352"></canvas>
+
+    <div class="hud">
+      <div class="side">
+        <div class="chip">金币 <b id="ui-gold">0</b>　本局 <b id="ui-income">0</b></div>
+        <div class="chip">图鉴 <b id="ui-dex">0</b>/5</div>
+      </div>
+      <div class="side">
+        <div class="chip" id="ui-phase">早晨</div>
+        <div class="chip">⏱ <b id="ui-timer">3:00</b></div>
+      </div>
+    </div>
+
+    <div id="toasts"></div>
+    <div id="hint"></div>
+    <div id="banner"></div>
+
+    <div id="bottom">
+      <button class="btn" id="btn-rod">鱼竿</button>
+      <button class="btn" id="btn-boat">买小船</button>
+      <button class="btn" id="btn-dex">图鉴</button>
+      <button class="btn" id="btn-rank">排行</button>
+      <button class="btn" id="btn-mute">🔊</button>
+      <button class="btn primary" id="btn-fish">钓 鱼</button>
+    </div>
+
+    <div id="dexpanel">
+      <h3>图鉴</h3>
+      <div id="dexlist"></div>
+      <button class="close" id="btn-dexclose">关闭</button>
+    </div>
+
+    <div id="rankpanel">
+      <h3>本地排行榜</h3>
+      <div id="ranklist"></div>
+      <button class="close" id="btn-rankclose">关闭</button>
+    </div>
+
+    <div id="overlay" class="overlay show">
+      <div class="card">
+        <h1>潮汐小港</h1>
+        <div class="sub">3 分钟 · 钓鱼玩法 Demo · v0.7</div>
+        <div class="sub" id="bestline"></div>
+        <ul>
+          <li><b>移动</b>：WASD / 方向键，或点击地面</li>
+          <li><b>钓鱼</b>：靠近海边 / 码头，按 <b>空格</b> 或点「钓鱼」</li>
+          <li><b>咬钩</b>：出现「!」时再按一次</li>
+          <li><b>目标</b>：3 分钟内赚钱、升级、集齐图鉴</li>
+          <li><b>时段</b>：傍晚稀有鱼更多（60 秒一轮）</li>
+        </ul>
+        <button class="btn primary big" id="btn-start">开 始</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ================= 基础常量 =================
+  const TS = 32, COLS = 20, ROWS = 11, W = COLS * TS, H = ROWS * TS;
+  const cv = document.getElementById('game');
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  const CONFIG = {
+    session: 180,
+    phaseLen: 60,
+    speed: 110,
+    castTime: 0.35,
+    waitMin: 1.0,
+    waitMax: 1.8,
+    biteWindow: 0.62,
+    resultTime: 0.55,
+    deepWaitMul: 1.5,
+    deepWinMul: 0.8
+  };
+
+  // 效率线：鱼竿
+  const RODS = [
+    { lv: 1, name: '竹鱼竿', cost: 0,  waitMul: 1.00, winMul: 1.00, rareMul: 1.00 },
+    { lv: 2, name: '碳素竿', cost: 30, waitMul: 0.70, winMul: 1.25, rareMul: 1.40 },
+    { lv: 3, name: '大师竿', cost: 160, waitMul: 0.50, winMul: 1.40, rareMul: 1.80 }
+  ];
+  // 内容线：小船（解锁深海）
+  const BOAT = { cost: 150 };
+
+  const FISH = {
+    sardine:   { name: '沙丁鱼', price: 3,  tier: 1 },
+    bass:      { name: '海鲈',   price: 8,  tier: 2 },
+    barracuda: { name: '梭子鱼', price: 15, tier: 3 },
+    tuna:      { name: '金枪鱼', price: 30, tier: 4 },
+    sailfish:  { name: '旗鱼',   price: 60, tier: 5 }
+  };
+  const DEX_ORDER = ['sardine', 'bass', 'barracuda', 'tuna', 'sailfish'];
+
+  // 时段 × 钓点 权重表
+  const TABLES = {
+    shoreMorning: [['sardine', 78], ['bass', 20], ['barracuda', 2]],
+    shoreNoon:    [['sardine', 60], ['bass', 32], ['barracuda', 8]],
+    shoreEvening: [['sardine', 40], ['bass', 30], ['barracuda', 18], ['tuna', 12]],
+    deepDay:      [['bass', 40], ['barracuda', 35], ['tuna', 20], ['sailfish', 5]],
+    deepEvening:  [['bass', 25], ['barracuda', 35], ['tuna', 28], ['sailfish', 12]]
+  };
+
+  // ================= 地图 =================
+  const map = [];
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) {
+      let t;
+      if (r <= 2) t = 'g';
+      else if (r <= 4) t = 's';
+      else t = r >= 7 ? 'W' : 'w';
+      row.push(t);
+    }
+    map.push(row);
+  }
+  for (let r = 4; r <= 8; r++) { map[r][9] = 'd'; map[r][10] = 'd'; }
+
+  const houses = [
+    { x: 1,  y: 0, w: 3, h: 2 },
+    { x: 5,  y: 0, w: 2, h: 2 },
+    { x: 13, y: 0, w: 3, h: 2 },
+    { x: 17, y: 0, w: 2, h: 2 }
+  ];
+  const trees = [
+    { x: 0, y: 2 }, { x: 4, y: 3 }, { x: 7, y: 2 }, { x: 8, y: 3 },
+    { x: 12, y: 3 }, { x: 16, y: 3 }, { x: 18, y: 2 }, { x: 19, y: 3 }
+  ];
+
+  function hash(c, r) { return ((c * 73856093) ^ (r * 19349663)) >>> 0; }
+
+  // ================= 状态 =================
+  const player = { x: 10.5 * TS, y: 3.6 * TS, moving: false };
+  let time = 0, elapsed = 0, running = false;
+  let gold = 0, income = 0, catches = 0, upgrades = 0;
+  let rodLv = 1, boat = false;
+  const discovered = new Set();
+  let fishState = { stage: 'idle', t: 0, dur: 0, window: 0, spot: null, bobber: null, result: '', fish: null };
+  let moveTarget = null;
+  const keys = {};
+  let hudAcc = 0;
+
+  // 手感
+  let particles = [];
+  let floats = [];
+  let ripples = [];
+  let jump = null;
+  let shake = 0;
+  let lastPhase = 'morning';
+  let muted = false;
+  let bannerTimer = 0;
+
+  // 本地纪录（localStorage，失败则退回内存）
+  let store = { bestIncome: 0, bestTime: null, runs: [] };
+  try {
+    const raw = localStorage.getItem('tidecove_v1');
+    if (raw) store = Object.assign(store, JSON.parse(raw));
+  } catch (e) { /* 忽略 */ }
+  function saveStore() {
+    try { localStorage.setItem('tidecove_v1', JSON.stringify(store)); } catch (e) { /* 忽略 */ }
+  }
+  let allTimeSec = null;   // 集齐 5 种鱼的用时（秒）
+
+  function refreshBestLine() {
+    if (!ui.bestline) return;
+    let s = '历史最佳：' + store.bestIncome + ' 金';
+    if (store.bestTime != null) s += '　｜　全图鉴最快 ' + store.bestTime.toFixed(1) + ' 秒';
+    ui.bestline.textContent = s;
+  }
+
+  // ================= DOM =================
+  const ui = {
+    gold: document.getElementById('ui-gold'),
+    dex: document.getElementById('ui-dex'),
+    timer: document.getElementById('ui-timer'),
+    phase: document.getElementById('ui-phase'),
+    income: document.getElementById('ui-income'),
+    btnRod: document.getElementById('btn-rod'),
+    btnBoat: document.getElementById('btn-boat'),
+    btnFish: document.getElementById('btn-fish'),
+    btnDex: document.getElementById('btn-dex'),
+    btnRank: document.getElementById('btn-rank'),
+    btnRankClose: document.getElementById('btn-rankclose'),
+    rankpanel: document.getElementById('rankpanel'),
+    ranklist: document.getElementById('ranklist'),
+    bestline: document.getElementById('bestline'),
+    btnDexClose: document.getElementById('btn-dexclose'),
+    btnMute: document.getElementById('btn-mute'),
+    dexpanel: document.getElementById('dexpanel'),
+    dexlist: document.getElementById('dexlist'),
+    overlay: document.getElementById('overlay'),
+    toasts: document.getElementById('toasts'),
+    hint: document.getElementById('hint'),
+    banner: document.getElementById('banner')
+  };
+
+  // ================= 音效 =================
+  let audioCtx = null;
+  function initAudio() {
+    if (audioCtx) return audioCtx;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    } catch (e) { audioCtx = null; }
+    return audioCtx;
+  }
+  function tone(freq, dur, type, vol, delay) {
+    if (muted) return;
+    const ac = initAudio();
+    if (!ac) return;
+    try {
+      const t0 = ac.currentTime + (delay || 0);
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol || 0.05, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g);
+      g.connect(ac.destination);
+      o.start(t0);
+      o.stop(t0 + dur + 0.03);
+    } catch (e) { /* 无音频也能玩 */ }
+  }
+  function sfx(name) {
+    if (name === 'cast') { tone(300, 0.08, 'triangle', 0.035); }
+    else if (name === 'splash') { tone(180, 0.12, 'sine', 0.03); }
+    else if (name === 'bite') { tone(880, 0.07, 'square', 0.045); tone(1180, 0.06, 'square', 0.035, 0.07); }
+    else if (name === 'catch') { tone(660, 0.09, 'triangle', 0.05); tone(880, 0.12, 'triangle', 0.05, 0.08); }
+    else if (name === 'fail') { tone(220, 0.18, 'sawtooth', 0.03); }
+    else if (name === 'up') { tone(523, 0.1, 'triangle', 0.05); tone(659, 0.1, 'triangle', 0.05, 0.09); tone(784, 0.16, 'triangle', 0.05, 0.18); }
+    else if (name === 'phase') { tone(392, 0.14, 'sine', 0.04); tone(523, 0.18, 'sine', 0.04, 0.12); }
+  }
+
+  // ================= 手感：粒子 / 漂浮字 / 涟漪 =================
+  function spawnBurst(x, y, color, n, speed) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = speed * (0.4 + Math.random() * 0.8);
+      particles.push({
+        x: x, y: y,
+        vx: Math.cos(a) * s, vy: Math.sin(a) * s - 26,
+        life: 0, max: 0.45 + Math.random() * 0.35,
+        size: 1 + Math.random() * 2, color: color
+      });
+    }
+  }
+  function floatText(x, y, text, color) {
+    floats.push({ x: x, y: y, text: text, color: color || '#ffe14d', t: 0, dur: 1.0 });
+  }
+  function ripple(x, y, max) {
+    ripples.push({ x: x, y: y, r: 2, max: max || 15, t: 0, dur: 0.55 });
+  }
+  function showBanner(text) {
+    ui.banner.textContent = text;
+    ui.banner.classList.add('show');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => ui.banner.classList.remove('show'), 1900);
+  }
+
+  // ================= 小工具 =================
+  function toast(text, cls) {
+    const d = document.createElement('div');
+    d.className = 'toast ' + (cls || '');
+    d.textContent = text;
+    ui.toasts.appendChild(d);
+    setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 400); }, 1500);
+  }
+  function fmtTime(s) {
+    s = Math.max(0, Math.ceil(s));
+    const m = Math.floor(s / 60), ss = s % 60;
+    return m + ':' + String(ss).padStart(2, '0');
+  }
+  function phaseKey(t) {
+    return t < CONFIG.phaseLen ? 'morning' : (t < CONFIG.phaseLen * 2 ? 'noon' : 'evening');
+  }
+  function phaseName(k) {
+    return k === 'morning' ? '早晨' : (k === 'noon' ? '中午' : '傍晚');
+  }
+  function pickTable(spot, phase) {
+    if (spot === 'deep') return phase === 'evening' ? TABLES.deepEvening : TABLES.deepDay;
+    if (phase === 'morning') return TABLES.shoreMorning;
+    if (phase === 'noon') return TABLES.shoreNoon;
+    return TABLES.shoreEvening;
+  }
+
+  // ================= 碰撞 =================
+  function tileAt(px, py) {
+    const c = Math.floor(px / TS), r = Math.floor(py / TS);
+    if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return '#';
+    return map[r][c];
+  }
+  function blockedPoint(px, py) {
+    const t = tileAt(px, py);
+    if (t === 'w' || t === 'W' || t === '#') return true;
+    for (const h of houses) {
+      if (px >= h.x * TS && px <= (h.x + h.w) * TS && py >= h.y * TS && py <= (h.y + h.h) * TS) return true;
+    }
+    for (const tr of trees) {
+      const dx = px - (tr.x * TS + 16), dy = py - (tr.y * TS + 22);
+      if (dx * dx + dy * dy < 121) return true;
+    }
+    return false;
+  }
+  function canStand(x, y) {
+    if (x < 10 || y < 18 || x > W - 10 || y > H - 6) return false;
+    const r = 7;
+    return !blockedPoint(x - r, y - 4) && !blockedPoint(x + r, y - 4)
+        && !blockedPoint(x - r, y) && !blockedPoint(x + r, y);
+  }
+
+  // ================= 钓鱼逻辑 =================
+  function fishingSpot() {
+    const c = Math.floor(player.x / TS);
+    const r = Math.floor((player.y - 8) / TS);
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+    const t = map[r][c];
+    if (t === 'd' && r >= 7) return boat ? 'deep' : 'needBoat';
+    if (t === 'd' || t === 's') {
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (const d of dirs) {
+        const cc = c + d[0], rr = r + d[1];
+        if (rr < 0 || rr >= ROWS || cc < 0 || cc >= COLS) continue;
+        const tt = map[rr][cc];
+        if (tt === 'w' || tt === 'W') return 'shore';
+      }
+    }
+    return null;
+  }
+  function nearestWater() {
+    const pc = Math.floor(player.x / TS);
+    const pr = Math.floor((player.y - 8) / TS);
+    let best = null, bd = Infinity;
+    for (let r = pr - 2; r <= pr + 2; r++) {
+      for (let c = pc - 2; c <= pc + 2; c++) {
+        if (r < 0 || r >= ROWS || c < 0 || c >= COLS) continue;
+        const t = map[r][c];
+        if (t !== 'w' && t !== 'W') continue;
+        const cx = c * TS + 16, cy = r * TS + 16;
+        const dd = Math.hypot(cx - player.x, cy - player.y);
+        if (dd < bd) { bd = dd; best = { x: cx, y: cy }; }
+      }
+    }
+    return best || { x: player.x, y: player.y + 30 };
+  }
+
+  function startCast() {
+    const spot = fishingSpot();
+    if (!spot) { toast('这里钓不到鱼，去海边或码头'); return; }
+    if (spot === 'needBoat') { toast('这是深海区，要先买小船'); return; }
+    moveTarget = null;
+    fishState = {
+      stage: 'cast', t: 0, dur: CONFIG.castTime, window: 0,
+      spot: spot, bobber: nearestWater(), result: '', fish: null
+    };
+    sfx('cast');
+  }
+
+  function catchFish() {
+    const fs = fishState;
+    const rod = RODS[rodLv - 1];
+    const phase = phaseKey(elapsed);
+    const table = pickTable(fs.spot, phase);
+    const weights = table.map(pair => [pair[0], FISH[pair[0]].tier >= 3 ? pair[1] * rod.rareMul : pair[1]]);
+    let total = 0;
+    for (const w of weights) total += w[1];
+    let roll = Math.random() * total;
+    let picked = weights[0][0];
+    for (const w of weights) {
+      roll -= w[1];
+      if (roll <= 0) { picked = w[0]; break; }
+    }
+    const f = FISH[picked];
+    gold += f.price; income += f.price; catches += 1;
+    let msg = '+' + f.price + ' 金 · ' + f.name;
+    let isNew = false;
+    if (!discovered.has(picked)) {
+      discovered.add(picked);
+      isNew = true;
+      msg = '新发现！' + f.name + ' +' + f.price + ' 金';
+    }
+    toast(msg, 'gain');
+    if (discovered.size === 5 && allTimeSec == null) {
+      allTimeSec = elapsed;
+      showBanner('图鉴集齐！用时 ' + elapsed.toFixed(1) + ' 秒');
+      sfx('phase');
+    }
+    fs.stage = 'result'; fs.t = 0; fs.dur = CONFIG.resultTime;
+    fs.result = f.name; fs.fish = picked;
+
+    const b = fs.bobber;
+    spawnBurst(b.x, b.y, '#bfe8ff', 10, 70);
+    spawnBurst(b.x, b.y, '#ffe14d', 6, 50);
+    ripple(b.x, b.y, 20);
+    floatText(b.x, b.y - 12, '+' + f.price + ' 金', '#ffe14d');
+    floatText(b.x, b.y - 30, f.name, '#ffffff');
+    jump = { t: 0, dur: 0.45, x0: b.x, y0: b.y, x1: player.x, y1: player.y - 26 };
+    shake = 0.18;
+    sfx('catch');
+    if (isNew) spawnBurst(player.x, player.y - 30, '#ffe14d', 14, 60);
+    updateHud();
+    renderDex();
+  }
+
+  function onAction() {
+    if (!running) return;
+    initAudio();
+    if (fishState.stage === 'idle') startCast();
+    else if (fishState.stage === 'bite') catchFish();
+  }
+
+  // ================= 购买 =================
+  function buyRod() {
+    if (!running || rodLv >= 3) return;
+    const nx = RODS[rodLv];
+    if (gold < nx.cost) { toast('还差 ' + (nx.cost - gold) + ' 金'); return; }
+    gold -= nx.cost; rodLv += 1; upgrades += 1;
+    toast('鱼竿升级：' + nx.name + '（更快 / 窗口更宽 / 稀有↑）', 'up');
+    spawnBurst(player.x, player.y - 20, '#ffd166', 12, 60);
+    sfx('up');
+    updateHud();
+  }
+  function buyBoat() {
+    if (!running || boat) return;
+    if (gold < BOAT.cost) { toast('还差 ' + (BOAT.cost - gold) + ' 金'); return; }
+    gold -= BOAT.cost; boat = true; upgrades += 1;
+    toast('小船已就绪：走到码头尽头出海', 'up');
+    spawnBurst(player.x, player.y - 20, '#ffd166', 12, 60);
+    sfx('up');
+    updateHud();
+  }
+
+  // ================= 单局流程 =================
+  function startSession() {
+    running = true; elapsed = 0; time = 0;
+    gold = 0; income = 0; catches = 0; upgrades = 0; rodLv = 1; boat = false;
+    discovered.clear();
+    allTimeSec = null;
+    moveTarget = null;
+    lastPhase = 'morning';
+    particles = []; floats = []; ripples = []; jump = null; shake = 0;
+    fishState = { stage: 'idle', t: 0, dur: 0, window: 0, spot: null, bobber: null, result: '', fish: null };
+    player.x = 10.5 * TS; player.y = 3.6 * TS; player.moving = false;
+    ui.overlay.classList.remove('show');
+    ui.dexpanel.classList.remove('show');
+    initAudio();
+    updateHud();
+    renderDex();
+  }
+
+  function endSession() {
+    running = false;
+    fishState = { stage: 'idle', t: 0, dur: 0, window: 0, spot: null, bobber: null, result: '', fish: null };
+    ui.dexpanel.classList.remove('show');
+    ui.rankpanel.classList.remove('show');
+
+    const newRecord = income > store.bestIncome;
+    if (newRecord) store.bestIncome = income;
+    let newTime = false;
+    if (allTimeSec != null && (store.bestTime == null || allTimeSec < store.bestTime)) {
+      store.bestTime = allTimeSec;
+      newTime = true;
+    }
+    store.runs.push({ d: Date.now(), income: income, catches: catches, dex: discovered.size, time: allTimeSec });
+    if (store.runs.length > 30) store.runs.shift();
+    saveStore();
+
+    ui.overlay.innerHTML = '<div class="card">'
+      + '<h1>时间到</h1>'
+      + '<div class="stats">'
+      + '<div><span>本局收入</span><b>' + income + ' 金' + (newRecord ? ' 🏆' : '') + '</b></div>'
+      + '<div><span>钓到</span><b>' + catches + ' 条</b></div>'
+      + '<div><span>图鉴</span><b>' + discovered.size + ' / 5</b></div>'
+      + '<div><span>全图鉴用时</span><b>' + (allTimeSec != null ? allTimeSec.toFixed(1) + ' 秒' + (newTime ? ' 🏆' : '') : '—') + '</b></div>'
+      + '</div>'
+      + '<p class="sub">' + (newRecord ? '新纪录！' : '') + '历史最佳 ' + store.bestIncome + ' 金'
+      + (store.bestTime != null ? '　｜　全图鉴最快 ' + store.bestTime.toFixed(1) + ' 秒' : '') + '</p>'
+      + '<button class="btn primary big" id="btn-restart">再来一局</button>'
+      + '<button class="btn big" id="btn-showrank">看排行榜</button>'
+      + '</div>';
+    ui.overlay.classList.add('show');
+    document.getElementById('btn-restart').addEventListener('click', startSession);
+    document.getElementById('btn-showrank').addEventListener('click', () => {
+      renderRank();
+      ui.rankpanel.classList.add('show');
+    });
+  }
+
+  function renderRank() {
+    const runs = store.runs.slice();
+    const byIncome = runs.slice().sort((a, b) => b.income - a.income).slice(0, 5);
+    const byTime = runs.filter(r => r.time != null).sort((a, b) => a.time - b.time).slice(0, 5);
+    function fmtDate(d) {
+      const dd = new Date(d);
+      return (dd.getMonth() + 1) + '/' + dd.getDate() + ' ' + String(dd.getHours()).padStart(2, '0') + ':' + String(dd.getMinutes()).padStart(2, '0');
+    }
+    let html = '<div class="sub2">🏆 收入排行（本机）</div>';
+    if (!byIncome.length) html += '<div class="row">还没有记录</div>';
+    byIncome.forEach((r, i) => {
+      html += '<div class="row"><span>' + (i + 1) + '. ' + r.income + ' 金</span><span>' + fmtDate(r.d) + '</span></div>';
+    });
+    html += '<div class="sub2">⏱ 全图鉴最快（本机）</div>';
+    if (!byTime.length) html += '<div class="row">还没有集齐过</div>';
+    byTime.forEach((r, i) => {
+      html += '<div class="row t"><span>' + (i + 1) + '. ' + r.time.toFixed(1) + ' 秒</span><span>' + fmtDate(r.d) + '</span></div>';
+    });
+    ui.ranklist.innerHTML = html;
+  }
+
+  // ================= HUD =================
+  function updateHud() {
+    ui.gold.textContent = String(gold);
+    ui.income.textContent = String(income);
+    ui.dex.textContent = String(discovered.size);
+    ui.timer.textContent = fmtTime(CONFIG.session - elapsed);
+    const ph = phaseKey(elapsed);
+    ui.phase.textContent = ph === 'evening' ? '傍晚 · 稀有↑' : phaseName(ph);
+    ui.phase.classList.toggle('eve', ph === 'evening');
+
+    if (rodLv >= 3) {
+      ui.btnRod.textContent = '鱼竿 已满级';
+      ui.btnRod.classList.add('disabled');
+    } else {
+      const nx = RODS[rodLv];
+      ui.btnRod.textContent = '鱼竿 → ' + nx.name + ' ' + nx.cost + ' 金';
+      ui.btnRod.classList.toggle('disabled', gold < nx.cost);
+    }
+    if (boat) {
+      ui.btnBoat.textContent = '小船 已就绪';
+      ui.btnBoat.classList.add('disabled');
+    } else {
+      ui.btnBoat.textContent = '买小船 ' + BOAT.cost + ' 金';
+      ui.btnBoat.classList.toggle('disabled', gold < BOAT.cost);
+    }
+  }
+
+  function updateHint() {
+    if (!running) { ui.hint.style.display = 'none'; return; }
+    let text = '';
+    if (elapsed < 6) text = 'WASD / 方向键 / 点击地面 移动';
+    else if (elapsed < 13) text = '靠近海边或码头，按 空格 钓鱼';
+    else if (elapsed < 20) text = '出现「!」时再按一次';
+    else if (elapsed < 32) text = '攒金币：升级鱼竿更快，买小船可去深海';
+    ui.hint.textContent = text;
+    ui.hint.style.display = text ? 'block' : 'none';
+  }
+
+  function renderDex() {
+    let html = '';
+    for (const id of DEX_ORDER) {
+      const f = FISH[id];
+      const got = discovered.has(id);
+      html += '<div class="row' + (got ? '' : ' locked') + '"><span>' + (got ? f.name : '？？？')
+        + '</span><span>' + (got ? f.price + ' 金' : '') + '</span></div>';
+    }
+    ui.dexlist.innerHTML = html;
+  }
+
+  // ================= 更新 =================
+  function update(dt) {
+    time += dt;
+    if (running) {
+      elapsed += dt;
+      const pk = phaseKey(elapsed);
+      if (pk !== lastPhase) {
+        lastPhase = pk;
+        if (pk === 'evening') { showBanner('傍晚了 · 稀有鱼更活跃'); sfx('phase'); }
+        else if (pk === 'noon') { showBanner('中午了 · 鱼群正常'); }
+      }
+      if (elapsed >= CONFIG.session) endSession();
+    }
+
+    const moving = running && fishState.stage === 'idle';
+    let vx = 0, vy = 0;
+    if (moving) {
+      if (keys['a'] || keys['arrowleft']) vx -= 1;
+      if (keys['d'] || keys['arrowright']) vx += 1;
+      if (keys['w'] || keys['arrowup']) vy -= 1;
+      if (keys['s'] || keys['arrowdown']) vy += 1;
+      if (!vx && !vy && moveTarget) {
+        const dx = moveTarget.x - player.x, dy = moveTarget.y - player.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 5) moveTarget = null;
+        else { vx = dx / d; vy = dy / d; }
+      }
+    }
+    if (vx || vy) {
+      const len = Math.hypot(vx, vy);
+      vx /= len; vy /= len;
+      const nx = player.x + vx * CONFIG.speed * dt;
+      const ny = player.y + vy * CONFIG.speed * dt;
+      if (canStand(nx, player.y)) player.x = nx;
+      if (canStand(player.x, ny)) player.y = ny;
+    }
+    player.moving = !!(vx || vy);
+
+    const fs = fishState;
+    if (fs.stage === 'cast') {
+      fs.t += dt;
+      if (fs.t >= fs.dur) {
+        fs.stage = 'wait'; fs.t = 0;
+        const rod = RODS[rodLv - 1];
+        const base = CONFIG.waitMin + Math.random() * (CONFIG.waitMax - CONFIG.waitMin);
+        fs.dur = base * rod.waitMul * (fs.spot === 'deep' ? CONFIG.deepWaitMul : 1);
+        if (fs.bobber) {
+          spawnBurst(fs.bobber.x, fs.bobber.y, '#cfeaff', 5, 42);
+          ripple(fs.bobber.x, fs.bobber.y, 12);
+          sfx('splash');
+        }
+      }
+    } else if (fs.stage === 'wait') {
+      fs.t += dt;
+      if (fs.t >= fs.dur) {
+        fs.stage = 'bite'; fs.t = 0;
+        fs.window = CONFIG.biteWindow * RODS[rodLv - 1].winMul * (fs.spot === 'deep' ? CONFIG.deepWinMul : 1);
+        shake = 0.12;
+        sfx('bite');
+        if (fs.bobber) ripple(fs.bobber.x, fs.bobber.y, 16);
+      }
+    } else if (fs.stage === 'bite') {
+      fs.t += dt;
+      if (fs.t >= fs.window) {
+        fs.stage = 'result'; fs.t = 0; fs.dur = 0.5;
+        fs.result = '脱钩了…'; fs.fish = null;
+        sfx('fail');
+        if (fs.bobber) {
+          spawnBurst(fs.bobber.x, fs.bobber.y, '#9fb3c4', 5, 40);
+          floatText(fs.bobber.x, fs.bobber.y - 10, '脱钩', '#ff9d8a');
+        }
+      }
+    } else if (fs.stage === 'result') {
+      fs.t += dt;
+      if (fs.t >= fs.dur) { fs.stage = 'idle'; fs.result = ''; fs.fish = null; }
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life += dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 170 * dt;
+      if (p.life >= p.max) particles.splice(i, 1);
+    }
+    for (let i = floats.length - 1; i >= 0; i--) {
+      const f2 = floats[i];
+      f2.t += dt;
+      f2.y -= 24 * dt;
+      if (f2.t >= f2.dur) floats.splice(i, 1);
+    }
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const rp = ripples[i];
+      rp.t += dt;
+      if (rp.t >= rp.dur) ripples.splice(i, 1);
+    }
+    if (jump) {
+      jump.t += dt;
+      if (jump.t >= jump.dur) jump = null;
+    }
+    if (shake > 0) shake = Math.max(0, shake - dt * 1.8);
+  }
+
+  // ================= 绘制 =================
+  function drawGround() {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const t = map[r][c];
+        const x = c * TS, y = r * TS;
+        if (t === 'g') {
+          ctx.fillStyle = '#5da356'; ctx.fillRect(x, y, TS, TS);
+          ctx.fillStyle = '#6cb264';
+          if (hash(c, r) % 5 === 0) ctx.fillRect(x + 6, y + 8, 3, 3);
+          if (hash(c, r) % 7 === 0) ctx.fillRect(x + 20, y + 20, 3, 3);
+        } else if (t === 's') {
+          ctx.fillStyle = '#e6d6a3'; ctx.fillRect(x, y, TS, TS);
+          ctx.fillStyle = '#dccb92';
+          if (hash(c, r) % 6 === 0) ctx.fillRect(x + 10, y + 14, 2, 2);
+        } else if (t === 'd') {
+          ctx.fillStyle = '#b98a52'; ctx.fillRect(x, y, TS, TS);
+          ctx.fillStyle = '#8f6a3d';
+          for (let i = 0; i < 4; i++) ctx.fillRect(x, y + i * 8 + 6, TS, 2);
+        } else {
+          const deep = t === 'W';
+          ctx.fillStyle = deep ? '#2b6aa3' : '#3f8fc4';
+          ctx.fillRect(x, y, TS, TS);
+          ctx.fillStyle = 'rgba(255,255,255,0.18)';
+          const ph = time * 1.6 + c * 0.9 + r * 1.7;
+          const bx = x + 4 + Math.round((Math.sin(ph) * 0.5 + 0.5) * 16);
+          ctx.fillRect(bx, y + 10 + ((c + r) % 2) * 8, 9, 2);
+          if (r > 0 && map[r - 1][c] === 's') {
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            ctx.fillRect(x, y, TS, 3);
+          }
+        }
+      }
+    }
+  }
+
+  function drawHouse(h) {
+    const x = h.x * TS, y = h.y * TS, w = h.w * TS, hh = h.h * TS;
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    ctx.fillRect(x + 4, y + hh - 4, w, 6);
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillRect(x + 4, y + hh * 0.45, w - 8, hh * 0.55 - 4);
+    ctx.fillStyle = '#b65445';
+    ctx.fillRect(x, y + hh * 0.18, w, hh * 0.30);
+    ctx.fillStyle = '#9c4237';
+    ctx.fillRect(x, y + hh * 0.42, w, 4);
+    ctx.fillStyle = '#5a3d24';
+    ctx.fillRect(x + w / 2 - 7, y + hh - 22, 14, 20);
+    ctx.fillStyle = '#7fc7e8';
+    ctx.fillRect(x + 10, y + hh * 0.52, 12, 10);
+    ctx.fillRect(x + w - 22, y + hh * 0.52, 12, 10);
+  }
+
+  function drawTree(t) {
+    const x = t.x * TS + 16, y = t.y * TS + 20;
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath(); ctx.ellipse(x, y + 14, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#6b4a2c';
+    ctx.fillRect(x - 3, y + 2, 6, 14);
+    ctx.fillStyle = '#2f7d43';
+    ctx.beginPath(); ctx.arc(x, y - 4, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3d9455';
+    ctx.beginPath(); ctx.arc(x - 4, y - 8, 8, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawBoat() {
+    if (!boat) return;
+    const x = 11.6 * TS, y = 7.6 * TS;
+    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.beginPath(); ctx.ellipse(x, y + 8, 16, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7a4a2b';
+    ctx.beginPath();
+    ctx.moveTo(x - 16, y); ctx.lineTo(x + 16, y); ctx.lineTo(x + 11, y + 8); ctx.lineTo(x - 11, y + 8);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f2e3c4';
+    ctx.fillRect(x - 2, y - 14, 4, 14);
+    ctx.fillStyle = '#e8e0c8';
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y - 13); ctx.lineTo(x + 14, y - 4); ctx.lineTo(x + 2, y - 4);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function rodState() {
+    const b = fishState.bobber;
+    const side = (b && b.x < player.x) ? -1 : 1;
+    const handX = player.x + side * 6, handY = player.y - 19;
+    let tipX = player.x + side * 15, tipY = player.y - 42;
+    if (fishState.stage === 'cast') { tipX = player.x + side * 17; tipY = player.y - 46; }
+    if (fishState.stage === 'bite') { tipX += side * 2; tipY += Math.sin(time * 30) * 2; }
+    return { side: side, handX: handX, handY: handY, tipX: tipX, tipY: tipY };
+  }
+
+  function drawRod() {
+    const r = rodState();
+    ctx.strokeStyle = '#7a4a2b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(r.handX, r.handY);
+    ctx.lineTo(r.tipX, r.tipY);
+    ctx.stroke();
+    ctx.fillStyle = '#c98a3c';
+    ctx.fillRect(Math.round(r.tipX) - 1, Math.round(r.tipY) - 1, 3, 3);
+    return r;
+  }
+
+  function drawPlayer() {
+    const x = Math.round(player.x), y = Math.round(player.y);
+    const fs = fishState;
+    let bob = player.moving ? Math.sin(time * 12) * 1.2 : 0;
+    if (fs.stage === 'bite') bob += Math.sin(time * 30) * 1.5;
+    if (fs.stage === 'cast') bob -= 1;
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath(); ctx.ellipse(x, y, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2f3d5c';
+    ctx.fillRect(x - 6, y - 8, 5, 8);
+    ctx.fillRect(x + 1, y - 8, 5, 8);
+    ctx.fillStyle = '#3f6fb0';
+    ctx.fillRect(x - 8, y - 20 + bob, 16, 12);
+    if (fs.stage !== 'idle') {
+      ctx.fillStyle = '#3f6fb0';
+      ctx.fillRect(x + 6, y - 20 + bob, 7, 4);
+    }
+    ctx.fillStyle = '#f0c08a';
+    ctx.fillRect(x - 6, y - 30 + bob, 12, 10);
+    ctx.fillStyle = '#c94f4f';
+    ctx.fillRect(x - 8, y - 33 + bob, 16, 4);
+    ctx.fillStyle = '#a83e3e';
+    ctx.fillRect(x - 5, y - 36 + bob, 10, 3);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(x - 3, y - 27 + bob, 2, 2);
+    ctx.fillRect(x + 1, y - 27 + bob, 2, 2);
+  }
+
+  function drawPrompt() {
+    if (!running || fishState.stage !== 'idle') return;
+    const spot = fishingSpot();
+    if (!spot) return;
+    const label = spot === 'deep' ? '出海钓鱼' : (spot === 'needBoat' ? '需要小船' : '可以钓鱼');
+    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+    const w = ctx.measureText(label).width + 10;
+    const x = player.x - w / 2, y = player.y - 54;
+    ctx.fillStyle = 'rgba(8,14,20,.75)';
+    ctx.fillRect(x, y, w, 16);
+    ctx.fillStyle = '#ffe9a8';
+    ctx.fillText(label, x + 5, y + 12);
+  }
+
+  function drawFishing() {
+    const fs = fishState;
+    if (fs.stage === 'idle') return;
+    const b = fs.bobber;
+
+    // 钓到 / 脱钩后：鱼线立刻收回竿尖，不再留在水面（原来会停 0.9 秒）
+    if (fs.stage === 'result') {
+      if (b) {
+        const k = Math.min(1, fs.t / 0.12);
+        if (k < 1) {
+          const rs = rodState();
+          ctx.strokeStyle = 'rgba(255,255,255,.75)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(rs.tipX, rs.tipY);
+          ctx.lineTo(b.x + (rs.tipX - b.x) * k, b.y + (rs.tipY - b.y) * k);
+          ctx.stroke();
+        }
+      }
+      return;
+    }
+
+    if (b) {
+      let by = b.y + Math.sin(time * 5) * 2;
+      if (fs.stage === 'cast') {
+        const k = Math.min(1, fs.t / fs.dur);
+        const rs = rodState();
+        const hx = rs.tipX, hy = rs.tipY;
+        const px = hx + (b.x - hx) * k;
+        const py = hy + (b.y - hy) * k - Math.sin(k * Math.PI) * 26;
+        ctx.strokeStyle = 'rgba(255,255,255,.6)';
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(px, py); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillRect(px - 3, py - 3, 6, 6);
+        ctx.fillStyle = '#e04b4b'; ctx.fillRect(px - 3, py - 3, 6, 3);
+        return;
+      }
+      if (fs.stage === 'bite') by += 3 + Math.sin(time * 26) * 1.5;
+      const rs = rodState();
+      ctx.strokeStyle = 'rgba(255,255,255,.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(rs.tipX, rs.tipY);
+      ctx.lineTo(b.x, by);
+      ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillRect(b.x - 3, by - 3, 6, 6);
+      ctx.fillStyle = '#e04b4b'; ctx.fillRect(b.x - 3, by - 3, 6, 3);
+    }
+    if (fs.stage === 'bite') {
+      const bob = Math.sin(time * 16) * 3;
+      ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
+      ctx.strokeStyle = '#3b2a00';
+      ctx.lineWidth = 3;
+      ctx.strokeText('!', player.x - 4, player.y - 44 + bob);
+      ctx.fillStyle = '#ffe14d';
+      ctx.fillText('!', player.x - 4, player.y - 44 + bob);
+    }
+    if (fs.stage === 'result' && fs.result) {
+      // v0.6：结果改用漂浮字给出，不再画黑色标签块
+    }
+  }
+
+  function drawRipples() {
+    for (const rp of ripples) {
+      const k = rp.t / rp.dur;
+      const rr = 2 + (rp.max - 2) * k;
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.55 * (1 - k)).toFixed(3) + ')';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(rp.x, rp.y, rr, rr * 0.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const a = Math.max(0, 1 - p.life / p.max);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFloats() {
+    for (const f2 of floats) {
+      const a = Math.max(0, 1 - f2.t / f2.dur);
+      ctx.globalAlpha = a;
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = f2.color;
+      ctx.fillText(f2.text, f2.x - ctx.measureText(f2.text).width / 2, f2.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawJump() {
+    if (!jump) return;
+    const k = Math.min(1, jump.t / jump.dur);
+    const x = jump.x0 + (jump.x1 - jump.x0) * k;
+    const y = jump.y0 + (jump.y1 - jump.y0) * k - Math.sin(k * Math.PI) * 34;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(k * Math.PI * 0.9);
+    ctx.fillStyle = '#dfe8ef';
+    ctx.beginPath(); ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9fb3c4';
+    ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(-11, -4); ctx.lineTo(-11, 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#223';
+    ctx.fillRect(2, -1, 2, 2);
+    ctx.restore();
+  }
+
+  function drawPhaseTint() {
+    if (!running) return;
+    const p = phaseKey(elapsed);
+    if (p === 'evening') { ctx.fillStyle = 'rgba(255,130,50,0.15)'; ctx.fillRect(0, 0, W, H); }
+    else if (p === 'morning') { ctx.fillStyle = 'rgba(255,240,190,0.05)'; ctx.fillRect(0, 0, W, H); }
+  }
+
+  function render() {
+    ctx.save();
+    if (shake > 0) {
+      ctx.translate((Math.random() - 0.5) * shake * 10, (Math.random() - 0.5) * shake * 10);
+    }
+    ctx.fillStyle = '#0e2233';
+    ctx.fillRect(-14, -14, W + 28, H + 28);
+    drawGround();
+    const list = [];
+    for (const h of houses) list.push({ y: (h.y + h.h) * TS, f: () => drawHouse(h) });
+    for (const t of trees) list.push({ y: t.y * TS + 24, f: () => drawTree(t) });
+    if (boat) list.push({ y: 7.6 * TS + 8, f: drawBoat });
+    list.push({ y: player.y + 4, f: drawPlayer });
+    list.sort((a, b) => a.y - b.y);
+    for (const item of list) item.f();
+    drawRod();
+    drawRipples();
+    drawFishing();
+    drawJump();
+    drawParticles();
+    drawFloats();
+    drawPrompt();
+    ctx.restore();
+    drawPhaseTint();
+  }
+
+  // ================= 事件 =================
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright' || k === ' ') e.preventDefault();
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') moveTarget = null;
+    keys[k] = true;
+    if ((k === ' ' || k === 'enter') && !e.repeat) onAction();
+  });
+  window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+  cv.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (!running) return;
+    if (fishState.stage === 'idle' && fishingSpot()) { onAction(); return; }
+    if (fishState.stage === 'idle') {
+      const rect = cv.getBoundingClientRect();
+      moveTarget = {
+        x: (e.clientX - rect.left) / rect.width * W,
+        y: (e.clientY - rect.top) / rect.height * H
+      };
+    }
+  });
+
+  ui.btnFish.addEventListener('click', onAction);
+  ui.btnRod.addEventListener('click', buyRod);
+  ui.btnBoat.addEventListener('click', buyBoat);
+  ui.btnDex.addEventListener('click', () => { renderDex(); ui.dexpanel.classList.toggle('show'); });
+  ui.btnDexClose.addEventListener('click', () => ui.dexpanel.classList.remove('show'));
+  ui.btnRank.addEventListener('click', () => { renderRank(); ui.rankpanel.classList.toggle('show'); });
+  ui.btnRankClose.addEventListener('click', () => ui.rankpanel.classList.remove('show'));
+  ui.btnMute.addEventListener('click', () => {
+    muted = !muted;
+    ui.btnMute.textContent = muted ? '🔇' : '🔊';
+    if (!muted) initAudio();
+  });
+  document.getElementById('btn-start').addEventListener('click', startSession);
+
+  // ================= 主循环 =================
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    hudAcc += dt;
+    if (hudAcc > 0.12) { hudAcc = 0; updateHud(); updateHint(); }
+    requestAnimationFrame(loop);
+  }
+
+  updateHud();
+  renderDex();
+  refreshBestLine();
+
+  // 调试钩子：?auto=1 直接开局；?cast=1 到码头抛竿；?sim=1 自动演示
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('auto')) startSession();
+  if (qs.has('cast')) {
+    startSession();
+    player.x = 10.5 * TS;
+    player.y = 5.5 * TS;
+    startCast();
+  }
+  if (qs.has('catch')) {
+    startSession();
+    player.x = 10.5 * TS;
+    player.y = 5.5 * TS;
+    startCast();
+    fishState.stage = 'bite';
+    fishState.t = 0;
+    fishState.window = 99;
+    fishState.spot = 'shore';
+    fishState.bobber = nearestWater();
+    catchFish();
+  }
+  if (qs.has('sim')) {
+    startSession();
+    player.x = 10.5 * TS;
+    player.y = 5.5 * TS;
+    setInterval(() => {
+      if (!running) return;
+      if (boat) { player.x = 10.5 * TS; player.y = 7.6 * TS; }
+      if (fishState.stage === 'idle') startCast();
+      else if (fishState.stage === 'bite') catchFish();
+    }, 120);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
